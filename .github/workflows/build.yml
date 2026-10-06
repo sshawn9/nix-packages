@@ -15,6 +15,10 @@ on:
         description: mpv
         type: boolean
         default: true
+      foldergram:
+        description: foldergram
+        type: boolean
+        default: true
       context-summarizer:
         description: context-summarizer
         type: boolean
@@ -49,7 +53,7 @@ jobs:
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             packages=$(jq -c '[to_entries[] | select(.value == true) | .key]' <<< "$PACKAGE_INPUTS")
           else
-            packages='["zeroclaw-full","mpv"]'
+            packages='["zeroclaw-full","mpv","foldergram"]'
           fi
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
