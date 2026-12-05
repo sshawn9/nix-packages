@@ -14,6 +14,7 @@ let
     pkg-config
     protobuf
     sqlite
+    alsa-lib
     writableTmpDirAsHomeHook
     gitMinimal
     jq
@@ -30,8 +31,7 @@ let
   # re-check this list whenever `version` moves.
   #
   # Deliberately left off:
-  #   hardware / peripheral-rpi / probe / dev-sim — need real devices or a Pi
-  #   voice-wake                                  — pulls an audio stack
+  #   peripheral-rpi / probe                      — need a Pi or a debug probe
   #   embedded-web                                — postInstall already ships
   #                                                 the dashboard next to the
   #                                                 binary
@@ -48,6 +48,7 @@ let
       "channel-matrix"
       "channel-nostr"
       "channel-wechat"
+      "voice-wake"
 
       # Git channel providers.
       "provider-github"
@@ -57,12 +58,20 @@ let
       # `channels-full` already carries.
       "whatsapp-web"
 
+      # Keep the formerly built-in SaaS and coding CLI tools enabled.
+      "tools-compat"
+
       # Subsystems.
       "memory-postgres"
       "observability-otel"
       "browser-native"
       "plugins-wasm"
+      "plugins-wasm-cranelift"
       "webauthn"
+
+      # Hardware discovery and simulated serial peripherals.
+      "hardware"
+      "dev-sim"
     ]
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
       "sandbox-landlock"
@@ -71,21 +80,21 @@ let
 in
 rustPlatform.buildRustPackage (finalAttrs: {
   pname = "zeroclaw-full";
-  version = "0.8.5";
+  version = "0.9.0";
 
   src = fetchFromGitHub {
     owner = "zeroclaw-labs";
     repo = "zeroclaw";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-X+2hSmbGibS0LJDew+CnXpJFW2k7w3fj/D54XHqLLzI=";
+    hash = "sha256-h5x5+ubEHLS6//Fge30wp2b+MBXSasXC/YNS3uk05bM=";
   };
 
-  cargoHash = "sha256-a0tr5K6KReLRRN4X8sjJrriHy/n0LC7amlOHtM765eg=";
+  cargoHash = "sha256-w0g8THP4Dg59dMPMVeK3hTQciZ2+1ldRZ8bBmFAIr9I=";
 
   npmDeps = fetchNpmDeps {
     inherit (finalAttrs) src;
     sourceRoot = "${finalAttrs.src.name}/web";
-    hash = "sha256-vY5eHo9VkW7h1d0zQwS70FAClDjCTO9frJ5GzgI9INM=";
+    hash = "sha256-xwp8rzQeZf51W4c/F//HlpYHi18Z61TeGuKD3DjUltk=";
   };
   npmRoot = "web";
 
@@ -117,6 +126,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   buildInputs = [
     sqlite
+  ]
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+    alsa-lib
   ];
 
   postBuild = ''
@@ -144,8 +156,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
     unset RUST_LOG
   '';
 
-  # wiremock tests require socket binding, which is denied in the darwin sandbox
   checkFlags = [
+    # wiremock tests require socket binding, which is denied in the darwin sandbox
     "--skip=commands::update::tests::download_binary_preserves_missing_checksum_fallback"
     "--skip=commands::update::tests::download_binary_rejects_checksum_mismatch_without_writing"
     "--skip=commands::update::tests::download_binary_verifies_checksum_before_writing"
@@ -155,6 +167,34 @@ rustPlatform.buildRustPackage (finalAttrs: {
     "--skip=tests::gateway_restart_hint_uses_gateway_bind_fallback_for_hostnames"
     "--skip=integration::telegram_attachment_fallback::"
     "--skip=integration::telegram_finalize_draft::"
+
+    # These tests build plugin fixtures for wasm32-wasip2, which nixpkgs'
+    # Rust toolchain does not ship. Running published .wasm plugins only
+    # needs the Cranelift host enabled above, not this cross-compilation target.
+    "--skip=component::plugin_update_cli::"
+    "--skip=component::plugin_info_cli::refused_configuration::"
+    # tests/plugin_channel_runtime_e2e.rs
+    "--skip=configured_channel_reaches_real_guest_and_shared_listener_contract"
+    "--skip=a_channel_whose_guest_rejects_its_config_is_not_activated"
+    "--skip=duplicate_guest_routes_reject_every_claimant_before_registry_mutation"
+    "--skip=a_channel_without_an_enabled_owner_is_not_activated"
+    # tests/channel_egress_e2e.rs
+    "--skip=a_granted_destination_reaches_the_server"
+    "--skip=an_ungranted_destination_is_denied_before_the_network"
+    "--skip=a_grant_for_a_different_host_still_denies_the_server"
+    "--skip=a_grant_seeded_by_the_install_ceremony_reaches_the_server"
+    "--skip=a_declined_grant_denies_egress_until_the_printed_command_is_applied"
+    "--skip=the_command_for_undeclared_hosts_writes_nothing_as_printed"
+    "--skip=the_command_for_undeclared_hosts_grants_the_hosts_appended_to_it"
+    "--skip=install_refuses_an_alias_owned_by_another_package_before_publishing_and_a_retry_binds"
+    # tests/channel_websocket_e2e.rs
+    "--skip=a_granted_socket_carries_inbound_and_outbound_across_polls"
+    "--skip=a_server_close_is_followed_by_one_reconnect_on_the_same_store"
+    "--skip=retiring_listen_and_the_channel_closes_the_socket_and_frees_its_lease"
+    "--skip=a_grant_for_a_different_host_is_refused_before_the_network"
+    "--skip=a_granted_host_without_the_private_carveout_is_refused"
+    "--skip=a_manifest_without_websocket_client_never_constructs"
+    "--skip=a_sender_outside_the_peer_group_is_dropped_at_the_host"
   ];
 
   # The gateway serves the web dashboard from <binary_dir>/web/dist at runtime
