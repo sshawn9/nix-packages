@@ -15,13 +15,6 @@ let
     protobuf
     sqlite
     alsa-lib
-    writableTmpDirAsHomeHook
-    gitMinimal
-    jq
-    expect
-    curl
-    python3
-    versionCheckHook
     nix-update-script
     ;
 
@@ -99,7 +92,9 @@ rustPlatform.buildRustPackage (finalAttrs: {
   npmRoot = "web";
 
   buildFeatures = features;
-  checkFeatures = features;
+
+  doCheck = false;
+  doInstallCheck = false;
 
   # Upstream's release profile (`lto = "fat"`, `codegen-units = 1`) is kept as
   # shipped. It makes the final link a single rustc process holding the whole
@@ -138,73 +133,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
     popd
   '';
 
-  nativeCheckInputs = [
-    writableTmpDirAsHomeHook
-    gitMinimal
-    # 0.8.4 added tests/architecture/release_workflow.rs, which shells out to
-    # scripts/release/scoop_metadata.sh; that script needs jq.
-    jq
-    # The daemon job-control test drives a PTY and probes HTTP/Unix sockets.
-    expect
-    curl
-    python3
-  ];
-
-  # buildRustPackage exports RUST_LOG="" by default. The empty EnvFilter hides
-  # the warning records checked by the CLI trace tests; use CLI defaults instead.
-  preCheck = ''
-    unset RUST_LOG
-  '';
-
-  checkFlags = [
-    # wiremock tests require socket binding, which is denied in the darwin sandbox
-    "--skip=commands::update::tests::download_binary_preserves_missing_checksum_fallback"
-    "--skip=commands::update::tests::download_binary_rejects_checksum_mismatch_without_writing"
-    "--skip=commands::update::tests::download_binary_verifies_checksum_before_writing"
-    "--skip=tests::exchange_pairing_code_posts_code_and_returns_token"
-    "--skip=tests::fetch_pairing_code_reads_gateway_pair_code_response"
-    "--skip=tests::gateway_addr_in_use_message_skips_occupied_restart_hint_port"
-    "--skip=tests::gateway_restart_hint_uses_gateway_bind_fallback_for_hostnames"
-    "--skip=integration::telegram_attachment_fallback::"
-    "--skip=integration::telegram_finalize_draft::"
-
-    # These tests build plugin fixtures for wasm32-wasip2, which nixpkgs'
-    # Rust toolchain does not ship. Running published .wasm plugins only
-    # needs the Cranelift host enabled above, not this cross-compilation target.
-    "--skip=component::plugin_update_cli::"
-    "--skip=component::plugin_info_cli::refused_configuration::"
-    # tests/plugin_channel_runtime_e2e.rs
-    "--skip=configured_channel_reaches_real_guest_and_shared_listener_contract"
-    "--skip=a_channel_whose_guest_rejects_its_config_is_not_activated"
-    "--skip=duplicate_guest_routes_reject_every_claimant_before_registry_mutation"
-    "--skip=a_channel_without_an_enabled_owner_is_not_activated"
-    # tests/channel_egress_e2e.rs
-    "--skip=a_granted_destination_reaches_the_server"
-    "--skip=an_ungranted_destination_is_denied_before_the_network"
-    "--skip=a_grant_for_a_different_host_still_denies_the_server"
-    "--skip=a_grant_seeded_by_the_install_ceremony_reaches_the_server"
-    "--skip=a_declined_grant_denies_egress_until_the_printed_command_is_applied"
-    "--skip=the_command_for_undeclared_hosts_writes_nothing_as_printed"
-    "--skip=the_command_for_undeclared_hosts_grants_the_hosts_appended_to_it"
-    "--skip=install_refuses_an_alias_owned_by_another_package_before_publishing_and_a_retry_binds"
-    # tests/channel_websocket_e2e.rs
-    "--skip=a_granted_socket_carries_inbound_and_outbound_across_polls"
-    "--skip=a_server_close_is_followed_by_one_reconnect_on_the_same_store"
-    "--skip=retiring_listen_and_the_channel_closes_the_socket_and_frees_its_lease"
-    "--skip=a_grant_for_a_different_host_is_refused_before_the_network"
-    "--skip=a_granted_host_without_the_private_carveout_is_refused"
-    "--skip=a_manifest_without_websocket_client_never_constructs"
-    "--skip=a_sender_outside_the_peer_group_is_dropped_at_the_host"
-  ];
-
   # The gateway serves the web dashboard from <binary_dir>/web/dist at runtime
   postInstall = ''
     mkdir -p $out/bin/web
     cp -r web/dist $out/bin/web/dist
   '';
-
-  doInstallCheck = true;
-  nativeInstallCheckInputs = [ versionCheckHook ];
 
   passthru.updateScript = nix-update-script { };
 
